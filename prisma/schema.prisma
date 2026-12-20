@@ -1,0 +1,389 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS DE DOMINIO Y SEGURIDAD
+// ==========================================
+
+enum RolGlobal {
+  JEFATURA      // Acceso total al grupo y auditoría
+  DIRIGENTE     // Acceso operativo limitado a sus ramas asignadas
+  TESORERIA     // Gestión financiera sin acceso a diagnósticos médicos
+  INTENDENCIA   // Gestión de inventario y préstamos de equipo
+  FAMILIA       // Portal de tutores (solo sus propios hijos)
+}
+
+enum TipoRama {
+  MANADA        // 7 a 11 años
+  UNIDAD_SCOUT  // 11 a 14 años
+  RAIDERS    // 14 a 17 años
+  ROVERS        // 17 a 21 años
+}
+
+enum TipoPequenoGrupo {
+  SEISENA
+  PATRULLA
+  EQUIPO
+}
+
+enum EstadoBeneficiario {
+  ACTIVO
+  INACTIVO
+  PASE_PENDIENTE
+}
+
+enum TipoActividad {
+  REUNION_SABADO
+  SALIDA_DIA
+  CAMPAMENTO
+  EVENTO_GRUPO
+}
+
+enum EstadoAsistencia {
+  PRESENTE
+  AUSENTE
+  JUSTIFICADO
+}
+
+enum EstadoAutorizacion {
+  PENDIENTE
+  FIRMADA
+  VENCIDA
+}
+
+enum TipoMovimientoTesoreria {
+  CARGO_CUOTA         // Débito generado a la familia
+  PAGO_FAMILIA        // Acreditación de pago
+  GASTO_GRUPO         // Egreso de caja chica o campamento
+  INGRESO_RECAUDACION // Rifas, ventas, eventos
+}
+
+enum EstadoFisicoItem {
+  OPTIMO
+  REQUIERE_REPARACION
+  EN_MANTENIMIENTO
+  BAJA
+}
+
+// ==========================================
+// IDENTIDAD, FAMILIAS Y BENEFICIARIOS
+// ==========================================
+
+model Usuario {
+  id                     String                  @id @default(cuid())
+  email                  String                  @unique
+  nombreCompleto         String
+  telefono               String?
+  rolGlobal              RolGlobal               @default(FAMILIA)
+  activo                 Boolean                 @default(true)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  tutor                  Tutor?
+  asignacionesDirigente  AsignacionDirigente[]
+  asistenciasRegistradas Asistencia[]            @relation("RegistradoPor")
+  auditoriasMedicas      AuditoriaAccesoMedico[]
+  comunicadosCreados     Comunicado[]
+  lecturasComunicados    LecturaComunicado[]
+  prestamosResponsable   PrestamoEquipo[]
+}
+
+model Familia {
+  id                   String                @id @default(cuid())
+  apellidoPrincipal    String
+  direccion            String?
+  porcentajeBeca       Int                   @default(0)
+  notasAdministrativas String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  tutores              Tutor[]
+  beneficiarios        Beneficiario[]
+  movimientos          MovimientoTesoreria[]
+}
+
+model Tutor {
+  id                   String   @id @default(cuid())
+  familiaId            String
+  usuarioId            String?  @unique
+  nombreCompleto       String
+  dni                  String   @unique
+  parentesco           String
+  telefonoPrincipal    String
+  esContactoEmergencia Boolean  @default(true)
+  autorizadoRetiro     Boolean  @default(true)
+
+  familia              Familia  @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  usuario              Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+}
+
+model Rama {
+  id                     String                  @id @default(cuid())
+  tipo                   TipoRama                @unique
+  nombre                 String
+  edadMin                Int
+  edadMax                Int
+  colorHex               String
+
+  beneficiarios          Beneficiario[]
+  pequenosGrupos         PequenoGrupo[]
+  asignacionesDirigentes AsignacionDirigente[]
+  actividades            Actividad[]
+  insignias              CatalogoInsignia[]
+  comunicados            Comunicado[]
+  prestamosEquipo        PrestamoEquipo[]
+}
+
+model PequenoGrupo {
+  id            String           @id @default(cuid())
+  ramaId        String
+  nombre        String
+  tipo          TipoPequenoGrupo
+
+  rama          Rama             @relation(fields: [ramaId], references: [id], onDelete: Cascade)
+  beneficiarios Beneficiario[]
+}
+
+model Beneficiario {
+  id              String                  @id @default(cuid())
+  familiaId       String
+  ramaId          String
+  pequenoGrupoId  String?
+  nombre          String
+  apellido        String
+  dni             String                  @unique
+  fechaNacimiento DateTime
+  estado          EstadoBeneficiario      @default(ACTIVO)
+  autorizaImagen  Boolean                 @default(false)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  familia         Familia                 @relation(fields: [familiaId], references: [id], onDelete: Cascade)
+  rama            Rama                    @relation(fields: [ramaId], references: [id])
+  pequenoGrupo    PequenoGrupo?           @relation(fields: [pequenoGrupoId], references: [id], onDelete: SetNull)
+  fichaMedica     FichaMedica?
+  autorizaciones  Autorizacion[]
+  inscripciones   InscripcionActividad[]
+  asistencias     Asistencia[]
+  progresiones    ProgresionBeneficiario[]
+}
+
+model AsignacionDirigente {
+  id        String  @id @default(cuid())
+  usuarioId String
+  ramaId    String
+  anioCiclo Int
+  cargo     String
+  activa    Boolean @default(true)
+
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  rama      Rama    @relation(fields: [ramaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, ramaId, anioCiclo])
+}
+
+// ==========================================
+// SALUD, AUDITORÍA Y DOCUMENTACIÓN LEGAL
+// ==========================================
+
+model FichaMedica {
+  id                 String                  @id @default(cuid())
+  beneficiarioId     String                  @unique
+  grupoSanguineo     String?
+  alergias           String?
+  dietaEspecial      String?
+  medicacionHabitual String?
+  observaciones      String?
+  obraSocial         String?
+  nroAfiliado        String?
+  urlCarnetCifrada   String?
+  ultimaRevision     DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  beneficiario       Beneficiario            @relation(fields: [beneficiarioId], references: [id], onDelete: Cascade)
+  auditorias         AuditoriaAccesoMedico[]
+}
+
+model AuditoriaAccesoMedico {
+  id            String      @id @default(cuid())
+  fichaMedicaId String
+  usuarioId     String
+  motivo        String
+  fechaAcceso   DateTime    @default(now())
+
+  fichaMedica   FichaMedica @relation(fields: [fichaMedicaId], references: [id], onDelete: Cascade)
+  usuario       Usuario     @relation(fields: [usuarioId], references: [id])
+}
+
+model Autorizacion {
+  id               String             @id @default(cuid())
+  beneficiarioId   String
+  actividadId      String?
+  tipo             String
+  estado           EstadoAutorizacion @default(PENDIENTE)
+  urlDocumento     String?
+  fechaVencimiento DateTime?
+  createdAt        DateTime           @default(now())
+
+  beneficiario     Beneficiario       @relation(fields: [beneficiarioId], references: [id], onDelete: Cascade)
+  actividad        Actividad?         @relation(fields: [actividadId], references: [id], onDelete: SetNull)
+}
+
+// ==========================================
+// OPERACIÓN SEMANAL, CAMPAMENTOS Y AVISOS
+// ==========================================
+
+model Actividad {
+  id              String                 @id @default(cuid())
+  ramaId          String?
+  titulo          String
+  tipo            TipoActividad
+  fechaInicio     DateTime
+  fechaFin        DateTime?
+  ubicacion       String?
+  costoEstimado   Decimal?               @db.Decimal(10, 2)
+  createdAt       DateTime               @default(now())
+
+  rama            Rama?                  @relation(fields: [ramaId], references: [id], onDelete: SetNull)
+  autorizaciones  Autorizacion[]
+  inscripciones   InscripcionActividad[]
+  asistencias     Asistencia[]
+  movimientos     MovimientoTesoreria[]
+  prestamosEquipo PrestamoEquipo[]
+}
+
+model InscripcionActividad {
+  id             String       @id @default(cuid())
+  actividadId    String
+  beneficiarioId String
+  confirmado     Boolean      @default(false)
+  notasFamilia   String?
+  updatedAt      DateTime     @updatedAt
+
+  actividad      Actividad    @relation(fields: [actividadId], references: [id], onDelete: Cascade)
+  beneficiario   Beneficiario @relation(fields: [beneficiarioId], references: [id], onDelete: Cascade)
+
+  @@unique([actividadId, beneficiarioId])
+}
+
+model Asistencia {
+  id              String           @id @default(cuid())
+  actividadId     String
+  beneficiarioId  String
+  estado          EstadoAsistencia
+  registradoPorId String
+  updatedAt       DateTime         @updatedAt
+
+  actividad       Actividad        @relation(fields: [actividadId], references: [id], onDelete: Cascade)
+  beneficiario    Beneficiario     @relation(fields: [beneficiarioId], references: [id], onDelete: Cascade)
+  registradoPor   Usuario          @relation("RegistradoPor", fields: [registradoPorId], references: [id])
+
+  @@unique([actividadId, beneficiarioId])
+}
+
+model Comunicado {
+  id        String              @id @default(cuid())
+  ramaId    String?
+  autorId   String
+  titulo    String
+  contenido String
+  urgente   Boolean             @default(false)
+  createdAt DateTime            @default(now())
+
+  rama      Rama?               @relation(fields: [ramaId], references: [id], onDelete: SetNull)
+  autor     Usuario             @relation(fields: [autorId], references: [id])
+  lecturas  LecturaComunicado[]
+}
+
+model LecturaComunicado {
+  id           String     @id @default(cuid())
+  comunicadoId String
+  usuarioId    String
+  leidoAt      DateTime   @default(now())
+
+  comunicado   Comunicado @relation(fields: [comunicadoId], references: [id], onDelete: Cascade)
+  usuario      Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([comunicadoId, usuarioId])
+}
+
+// ==========================================
+// PROGRESIÓN PERSONAL E INSIGNIAS
+// ==========================================
+
+model CatalogoInsignia {
+  id           String                   @id @default(cuid())
+  ramaId       String
+  categoria    String
+  nombre       String
+  stockActual  Int                      @default(0)
+
+  rama         Rama                     @relation(fields: [ramaId], references: [id], onDelete: Cascade)
+  progresiones ProgresionBeneficiario[]
+}
+
+model ProgresionBeneficiario {
+  id               String           @id @default(cuid())
+  beneficiarioId   String
+  insigniaId       String
+  fechaLogro       DateTime         @default(now())
+  entregadaEnCerem Boolean          @default(false)
+  observaciones    String?
+
+  beneficiario     Beneficiario     @relation(fields: [beneficiarioId], references: [id], onDelete: Cascade)
+  insignia         CatalogoInsignia @relation(fields: [insigniaId], references: [id], onDelete: Cascade)
+
+  @@unique([beneficiarioId, insigniaId])
+}
+
+// ==========================================
+// TESORERÍA E INTENDENCIA
+// ==========================================
+
+model MovimientoTesoreria {
+  id             String                  @id @default(cuid())
+  familiaId      String?
+  actividadId    String?
+  tipo           TipoMovimientoTesoreria
+  concepto       String
+  monto          Decimal                 @db.Decimal(10, 2)
+  metodoPago     String?
+  urlComprobante String?
+  fecha          DateTime                @default(now())
+
+  familia        Familia?                @relation(fields: [familiaId], references: [id], onDelete: SetNull)
+  actividad      Actividad?              @relation(fields: [actividadId], references: [id], onDelete: SetNull)
+}
+
+model InventarioItem {
+  id                String           @id @default(cuid())
+  codigo            String           @unique
+  nombre            String
+  categoria         String
+  estadoFisico      EstadoFisicoItem @default(OPTIMO)
+  ubicacionDeposito String?
+
+  prestamos         PrestamoEquipo[]
+}
+
+model PrestamoEquipo {
+  id               String         @id @default(cuid())
+  itemId           String
+  ramaId           String
+  actividadId      String?
+  responsableId    String
+  fechaRetiro      DateTime       @default(now())
+  fechaDevolucion  DateTime?
+  notasDevolucion  String?
+
+  item             InventarioItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  rama             Rama           @relation(fields: [ramaId], references: [id])
+  actividad        Actividad?     @relation(fields: [actividadId], references: [id], onDelete: SetNull)
+  responsable      Usuario        @relation(fields: [responsableId], references: [id])
+}
