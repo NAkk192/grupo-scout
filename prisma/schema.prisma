@@ -92,6 +92,7 @@ model Usuario {
   comunicadosCreados     Comunicado[]
   lecturasComunicados    LecturaComunicado[]
   prestamosResponsable   PrestamoEquipo[]
+  movimientosCaja MovimientoCaja[]
 }
 
 model Familia {
@@ -386,4 +387,47 @@ model PrestamoEquipo {
   rama             Rama           @relation(fields: [ramaId], references: [id])
   actividad        Actividad?     @relation(fields: [actividadId], references: [id], onDelete: SetNull)
   responsable      Usuario        @relation(fields: [responsableId], references: [id])
+}
+
+enum TipoEventoRecaudacion {
+  BINGO
+  VENTA_COMIDA
+  RIFA
+  RECOLECCION
+  DONACION
+  OTRO
+}
+
+enum TipoMovimientoCaja {
+  INGRESO
+  EGRESO
+}
+
+model EventoRecaudacion {
+  id           String                @id @default(cuid())
+  titulo       String
+  tipo         TipoEventoRecaudacion @default(OTRO)
+  fecha        DateTime              @default(now())
+  metaMonto    Decimal?              @db.Decimal(12, 2)
+  descripcion  String?
+  cerrado      Boolean               @default(false)
+  createdAt    DateTime              @default(now())
+
+  movimientos  MovimientoCaja[]
+}
+
+model MovimientoCaja {
+  id              String             @id @default(cuid())
+  tipo            TipoMovimientoCaja
+  categoria       String             // Ej: "Empanadas", "Insumos", "Donación", "Mantenimiento"
+  concepto        String
+  monto           Decimal            @db.Decimal(12, 2)
+  metodoPago      String?            // Ej: "Efectivo", "Transferencia", "Mercado Pago"
+  comprobanteRef  String?            // Nro de recibo, factura o alias
+  fecha           DateTime           @default(now())
+  eventoId        String?
+  evento          EventoRecaudacion? @relation(fields: [eventoId], references: [id], onDelete: SetNull)
+  registradoPorId String?
+  registradoPor   Usuario?           @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+  createdAt       DateTime           @default(now())
 }
